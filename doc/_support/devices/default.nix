@@ -1,6 +1,6 @@
 { pkgs
 , glibcLocales
-, runCommandNoCC
+, runCommand
 , symlinkJoin
 , ruby
 }:
@@ -10,12 +10,12 @@ let
   release-tools = import (src + "/support/nix/release-tools.nix") { inherit pkgs; };
   devicesDir = src + "/boards";
   devicesInfo = symlinkJoin {
-    name = "Tow-Boot-devices-metadata";
+    name = "Tow-Boot-docs-devices-metadata";
     paths = (map (device: device.config.build.device-metadata) release-tools.releasedDevicesEvaluations);
   };
 in
 
-runCommandNoCC "Tow-Boot-docs-devices" {
+runCommand "Tow-Boot-docs-devices" {
   nativeBuildInputs = [
     ruby
     glibcLocales

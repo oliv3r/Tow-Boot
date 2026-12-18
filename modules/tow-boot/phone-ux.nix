@@ -173,6 +173,8 @@ in
           (helpers: with helpers; {
             LED = yes;
             CMD_LED = yes;
+            # Conflicts with `led` command by claiming the device.
+            LED_STATUS = no;
           })
           (helpers: with helpers; {
             VIBRATOR = yes;
@@ -183,10 +185,6 @@ in
             USB_GADGET_DOWNLOAD = yes;
             CMD_USB_MASS_STORAGE = yes;
           })
-        ];
-        patches = [
-          # Vibrator support
-          ./phone-ux/0001-add-vibrator-and-gpio-vibrator.patch
         ];
       };
     })

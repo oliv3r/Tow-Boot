@@ -39,6 +39,8 @@ in
     name = "Combined AArch64";
     identifier = lib.mkDefault "raspberryPi-aarch64";
     productPageURL = "https://www.raspberrypi.com/products/";
+    # This line of boards is YMMV.
+    supportLevel = "experimental";
   };
 
   hardware = {
@@ -52,30 +54,38 @@ in
 
     config = [
       (helpers: with helpers; {
+        # 64 MiB; the default unconfigured state is 4 MiB.
+        SYS_MALLOC_LEN = freeform ''0x4000000'';
         CMD_POWEROFF = no;
       })
-    ];
-    patches = [
-      ./0001-configs-rpi-allow-for-bigger-kernels.patch
-      ./0001-Tow-Boot-rpi-Increase-malloc-pool-up-to-64MiB-env.patch
+
+      (lib.mkIf (!config.Tow-Boot.buildUBoot) (helpers: with helpers; {
+        # As far as distro_bootcmd is aware, the raspberry pi can
+        # have up to three mmc "devices"
+        #   - https://source.denx.de/u-boot/u-boot/-/blob/v2022.07/include/configs/rpi.h#L134-137
+        # To be fixed in a refresh of the raspberry pi configs.
+        # This currently adds two bogus "SD" entries *sigh*.
+        # It's not an issue upstream since there is no menu; the bootcmd simply tries
+        # all options in order. The bogus entries simply fail.
+        TOW_BOOT_MMC0_NAME = freeform ''"SD (0)"'';
+        TOW_BOOT_MMC1_NAME = freeform ''"SD (1)"'';
+        TOW_BOOT_MMC2_NAME = freeform ''"SD (2)"'';
+      }))
     ];
     outputs.firmware = lib.mkIf (config.device.identifier == "raspberryPi-aarch64") (
       pkgs.callPackage (
-        { runCommandNoCC }:
+        { runCommand }:
 
-        runCommandNoCC "tow-boot-${config.device.identifier}" {
+        runCommand "tow-boot-${config.device.identifier}" {
           inherit (raspberryPi-3.config.Tow-Boot.outputs.firmware)
             version
-            source
           ;
         } ''
           (PS4=" $ "; set -x
           mkdir -p $out/{binaries,config}
-          cp -v ${raspberryPi-3.config.Tow-Boot.outputs.firmware.source}/* $out/
           cp -v ${raspberryPi-3.config.Tow-Boot.outputs.firmware}/binaries/Tow-Boot.noenv.bin $out/binaries/Tow-Boot.noenv.rpi3.bin
           cp -v ${raspberryPi-3.config.Tow-Boot.outputs.firmware}/config/noenv.config $out/config/noenv.rpi3.config
 
-          cp -v ${raspberryPi-4.config.Tow-Boot.outputs.firmware.source}/* $out/
           cp -v ${raspberryPi-4.config.Tow-Boot.outputs.firmware}/binaries/Tow-Boot.noenv.bin $out/binaries/Tow-Boot.noenv.rpi4.bin
           cp -v ${raspberryPi-4.config.Tow-Boot.outputs.firmware}/config/noenv.config $out/config/noenv.rpi4.config
           )
@@ -115,7 +125,7 @@ in
         fat32 = {
           partitionID = "00F800F8";
         };
-        label = "TOW-BOOT-FIRM";
+        label = "TOW-BOOT-FW";
       };
     };
   };

@@ -15,8 +15,15 @@ in
           Version of the underlying U-Boot version.
         '';
       };
+      tag = mkOption {
+        type = types.str;
+        internal = true;
+        description = ''
+          Tag used for the Tow-Boot source code.
+        '';
+      };
       src = mkOption {
-        type = types.package;
+        type = with types; oneOf [path package];
         description = ''
           Source archive for U-Boot.
         '';
@@ -30,13 +37,26 @@ in
           This includes base feature patches, and board-specific patches alike.
         '';
       };
-      useDefaultPatches = mkOption {
-        type = types.bool;
-        default = true;
-        description = ''
-          Enables inclusion of the default Tow-Boot patch set.
 
-          It is unlikely you want to disable this outright.
+      outputName = mkOption {
+        type = types.str;
+        default = if config.Tow-Boot.buildUBoot then "U-Boot" else "Tow-Boot";
+        description = ''
+          Base name of the output, depending on what is being built.
+        '';
+        internal = true;
+      };
+
+      buildUBoot = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          When false, Tow-Boot is built, which is the default.
+
+          When true, the tooling is used to built U-Boot.
+
+          This can be used to validate the tooling itself builds correct images
+          when facing issues, and to more easily check upstream regressions.
         '';
       };
 
@@ -62,6 +82,20 @@ in
         description = ''
           Must be `-pre` for builds other than ones coming from the clean tagged version commit.
         '';
+      };
+      releaseRC = mkOption {
+        type = types.str;
+        default = "";
+        internal = true;
+        example = "-rc1";
+        description = ''
+          RC part of the tag, for pre-release management.
+        '';
+      };
+      towBootIdentifier = mkOption {
+        internal = true;
+        readOnly = true;
+        default = "${config.Tow-Boot.releaseNumber}${config.Tow-Boot.releaseRC}${config.Tow-Boot.releaseIdentifier}";
       };
 
       defconfig = mkOption {
@@ -90,6 +124,12 @@ in
       setup_leds = mkOption {
         type = with types; nullOr str;
         default = null;
+      };
+
+      VIDEO_LOGO_MAX_SIZE = mkOption {
+        type = types.str;
+        default = ''0x${lib.toHexString (1920*1080*4)}'';
+        internal = true;
       };
     };
   };

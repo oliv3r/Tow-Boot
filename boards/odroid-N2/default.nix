@@ -2,10 +2,11 @@
 
 {
   device = {
-    manufacturer = "ODROID";
-    name = "N2";
+    manufacturer = "Hardkernel";
+    name = "ODROID-N2";
     identifier = "odroid-N2";
     productPageURL = "https://www.hardkernel.com/shop/odroid-n2-with-4gbyte-ram-2/";
+    supportLevel = "best-effort";
   };
 
   hardware = {
@@ -21,11 +22,6 @@
         PREBOOT = freeform ''"usb start ; usb info"'';
         SF_DEFAULT_SPEED = freeform ''52000000'';
       })
-    ];
-    patches = [
-      # ODROID N2 SPI support
-      ./0001-Enable-the-SPI-on-the-ODROID-N2-by-default.patch
-      ./0002-Add-support-for-XTX-SPI-XT25Q64D.patch
     ];
     builder.additionalArguments = {
       FIPDIR = "${pkgs.Tow-Boot.amlogicFirmware}/odroid-n2";

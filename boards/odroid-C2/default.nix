@@ -11,10 +11,11 @@
 
 {
   device = {
-    manufacturer = "ODROID";
-    name = "C2";
+    manufacturer = "Hardkernel";
+    name = "ODROID-C2";
     identifier = "odroid-C2";
     productPageURL = "https://www.hardkernel.com/shop/odroid-c2/";
+    supportLevel = "best-effort";
   };
 
   hardware = {
@@ -32,7 +33,7 @@
         FIPDIR = "${pkgs.Tow-Boot.amlogicFirmware}/odroid-c2";
       };
       nativeBuildInputs = [
-        pkgs.buildPackages.armTrustedFirmwareTools
+        pkgs.buildPackages.Tow-Boot.armTrustedFirmwareTools
         pkgs.buildPackages.meson-tools
       ];
       installPhase = ''

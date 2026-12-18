@@ -56,6 +56,7 @@ in
       armTrustedFirmwareAllwinner
       armTrustedFirmwareRK3399
       armTrustedFirmwareS905
+      armTrustedFirmwareTools
     ;
 
     crustFirmware = final.callPackage ./crust-firmware {
@@ -73,7 +74,9 @@ in
 
     meson64-tools = callPackage ./meson64-tools { };
 
-    mkScript = file: final.runCommandNoCC "out.scr" {
+    uswid = final.python3Packages.callPackage ./uswid { };
+
+    mkScript = file: final.runCommand "out.scr" {
       nativeBuildInputs = [
         final.buildPackages.ubootTools
       ];

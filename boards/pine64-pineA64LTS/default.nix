@@ -4,6 +4,7 @@
     name = "A64-LTS";
     identifier = "pine64-pineA64LTS";
     productPageURL = "https://www.pine64.org/devices/single-board-computers/pine-a64-lts/";
+    supportLevel = "supported";
   };
 
   hardware = {
@@ -13,8 +14,10 @@
 
   Tow-Boot = {
     defconfig = "pine64-lts_defconfig";
-    patches = [
-      ./0001-configs-pine64-lts-Enable-SPI-flash.patch
+    config = [
+      (helpers: with helpers; {
+        SPI_FLASH_WINBOND = yes;
+      })
     ];
   };
 }

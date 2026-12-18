@@ -2,14 +2,16 @@
 
 {
   device = {
-    manufacturer = "ODROID";
-    name = "C4";
+    manufacturer = "Hardkernel";
+    name = "ODROID-C4";
     identifier = "odroid-C4";
     productPageURL = "https://www.hardkernel.com/shop/odroid-c4/";
+    supportLevel = "best-effort";
   };
 
   hardware = {
     soc = "amlogic-s905x3";
+    mmcBootIndex = "1";
   };
 
   Tow-Boot = {

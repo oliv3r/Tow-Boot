@@ -5,16 +5,18 @@ let
     mkDefault
     mkIf
     toHexString
+    versionAtLeast
+    versionOlder
   ;
 
   inherit (config.Tow-Boot)
     variant
     releaseNumber
+    releaseRC
     releaseIdentifier
     withLogo
+    towBootIdentifier
   ;
-
-  towBootIdentifier = "${releaseNumber}${releaseIdentifier}";
 
   # Not actually configurable. This is a constant in Tow-Boot.
   # Changing this will require handling the migration to a larger size.
@@ -37,7 +39,7 @@ in
 
       # Boot menu and default boot configuration
 
-      TOW_BOOT_MENU = lib.mkIf config.Tow-Boot.useDefaultPatches yes;
+      TOW_BOOT_MENU = lib.mkIf (!config.Tow-Boot.buildUBoot) yes;
 
       # Gives *some* time for the user to act.
       # Though an already-knowledgeable user will know they can use the key
@@ -57,7 +59,7 @@ in
           reset = "\\e[0m";
           bright = "\\e[1m";
         in
-        lib.mkIf config.Tow-Boot.useDefaultPatches (
+        lib.mkIf (!config.Tow-Boot.buildUBoot) (
           freeform ''"${reset}Please press [${bright}ESCAPE${reset}] or [${bright}CTRL+C${reset}] to enter the boot menu."''
         )
       ;
@@ -69,8 +71,11 @@ in
       CMD_BDI = yes;
       CMD_CLS = yes;
       CMD_SETEXPR = yes;
-      CMD_PAUSE = yes;
+      CMD_PAUSE = mkIf (!config.Tow-Boot.buildUBoot || versionAtLeast config.Tow-Boot.uBootVersion "2023.01") yes;
       CMD_POWEROFF = lib.mkDefault yes;
+      CMD_NVEDIT_INDIRECT =
+        mkIf (versionAtLeast config.Tow-Boot.uBootVersion "2022.07") yes
+      ;
 
       # Looks
       # -----
@@ -116,6 +121,10 @@ in
       TPL_ENV_IS_NOWHERE = option yes;
       SPL_ENV_IS_NOWHERE = option yes;
     }))
+    (mkIf ((!config.Tow-Boot.buildUBoot) && variant == "boot-installer") (helpers: with helpers; {
+      TOW_BOOT_PREDICTABLE_BOOT_PREFER_EXTERNAL = yes;
+      TOW_BOOT_PREDICTABLE_BOOT_PREFER_INTERNAL = no;
+    }))
     (mkIf (variant == "mmcboot") (helpers: with helpers; {
       # TODO: Explore options for storing env in mmcboot partition.
       ENV_IS_NOWHERE = yes;
@@ -131,20 +140,34 @@ in
       ENV_OFFSET =  freeform "0x${toHexString envSPIOffset}";
     }))
 
+    # Partial `bootstd` migration temporary measures
+    (helpers: with helpers; {
+      # For now, it's outright disabled, we will need to re-evaluate our
+      # infra to work with bootstd, but only after a larger proportion of
+      # the devices default to `bootstd`.
+      BOOTSTD = no;
+      BOOTSTD_DEFAULTS = no;
+      DISTRO_DEFAULTS = yes;
+      USE_BOOTCOMMAND = yes;
+      BOOTCOMMAND = freeform ''"run distro_bootcmd"'';
+    })
+
     # Logo handling
     # -------------
 
     (mkIf withLogo (helpers: with helpers; {
+      VIDEO_LOGO = mkIf (versionAtLeast config.Tow-Boot.uBootVersion "2022.04") yes;
       CMD_BMP = yes;
-      SPLASHIMAGE_GUARD = yes;
+      SPLASHIMAGE_GUARD = mkIf (versionOlder config.Tow-Boot.uBootVersion "2023.01") yes;
       SPLASH_SCREEN = yes;
       SPLASH_SCREEN_ALIGN = yes;
       VIDEO_BMP_GZIP = yes;
-      VIDEO_BMP_RLE8 = no;
       BMP_16BPP = yes;
       BMP_24BPP = yes;
       BMP_32BPP = yes;
       SPLASH_SOURCE = no;
+      VIDEO_LOGO_MAX_SIZE = mkIf (versionAtLeast config.Tow-Boot.uBootVersion "2023.01") (freeform config.Tow-Boot.VIDEO_LOGO_MAX_SIZE);
+      HIDE_LOGO_VERSION = mkIf (versionAtLeast config.Tow-Boot.uBootVersion "2023.01") yes;
     }))
   ];
 }

@@ -19,8 +19,6 @@ let
     version = config.Tow-Boot.uBootVersion;
     structuredConfig = (config.Tow-Boot.structuredConfigHelper version);
   };
-
-  towBootIdentifier = "${config.Tow-Boot.releaseNumber}${config.Tow-Boot.releaseIdentifier}";
 in
 {
   options = {
@@ -90,7 +88,8 @@ in
         , patches
         , variant
         , uBootVersion
-        , useDefaultPatches
+        , outputName
+        , buildUBoot
         , boardIdentifier
         , towBootIdentifier
         , additionalArguments
@@ -99,10 +98,11 @@ in
         , buildInputs
         , nativeBuildInputs
         , postPatch
+        , uswidHelper
         }:
 
         stdenv.mkDerivation ({
-          pname = "tow-boot-${defconfig}-${variant}";
+          pname = "${config.Tow-Boot.outputName}-${defconfig}-${variant}";
           inherit variant;
           inherit boardIdentifier;
 
@@ -114,7 +114,6 @@ in
 
           outputs = [
             "out"
-            "source"
           ];
 
           postPatch = ''
@@ -122,43 +121,41 @@ in
             patchShebangs tools
             patchShebangs arch/arm/mach-rockchip
           '' +
+          ''
+            # Drop that from the exposed version, always.
+            # We use releases, any extra qualifier is owned by us.
+            sed -i -e 's/^EXTRAVERSION =.*/EXTRAVERSION =/' Makefile
+          '' +
             # FIXME: review how we patch this out... (I don't like it)
           ''
             echo ':: Patching baud rate'
             (PS4=" $ "
             for f in configs/*rk3399* configs/*rk3328*; do
               (set -x
-              sed -i"" -e 's/CONFIG_BAUDRATE=1500000/CONFIG_BAUDRATE=115200/' "$f"
+              sed -i -e 's/CONFIG_BAUDRATE=1500000/CONFIG_BAUDRATE=115200/' "$f"
               )
             done
             for f in arch/arm/dts/*rk3399*.dts* arch/arm/dts/*rk3328*.dts*; do
               (set -x
-              sed -i"" -e 's/serial2:1500000n8/serial2:115200n8/' "$f"
+              sed -i -e 's/serial2:1500000n8/serial2:115200n8/' "$f"
+              )
+            done
+            )
+            echo ':: Patching Rockchip SPI SPL offset'
+            (PS4=" $ "
+            for f in arch/arm/dts/*rk3399*.dts*; do
+              (set -x
+              sed -i -e 's/u-boot,spl-payload-offset\s*=\s*<0x60000>/u-boot,spl-payload-offset = <0x80000>/' "$f"
               )
             done
             )
           ''
-          + (lib.optionalString (useDefaultPatches) ''
+          + (lib.optionalString (!buildUBoot) ''
             substituteInPlace include/tow-boot_env.h \
               --replace "@boardIdentifier@" "${boardIdentifier}"
           '')
           + postPatch
-          + ''
-            # Packaging the source just before the build for maximum GPL compliance
-            (
-            archive="Tow-Boot.$boardIdentifier.$version.$variant.src"
-            mkdir -p $source
-            tar \
-              --sort=name \
-              --mtime="@''${SOURCE_DATE_EPOCH}" \
-              --owner=0 --group=0 --numeric-owner \
-              --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
-              -cf \
-              "$source/$archive.tar" \
-              . \
-              --transform "s,^,$archive/,"
-            )
-          '';
+          ;
 
           buildInputs = buildInputs;
 
@@ -169,8 +166,11 @@ in
             buildPackages.flex
             buildPackages.openssl
             buildPackages.swig
+            buildPackages.gnutls  # For tools/mkeficapsule
+            buildPackages.libuuid # For tools/mkeficapsule
             (buildPackages.python3.withPackages (p: [
               p.libfdt
+              p.pyelftools
               p.setuptools # for pkg_resources
             ]))
           ] ++ nativeBuildInputs;
@@ -185,11 +185,11 @@ in
           ] ++ makeFlags;
 
           # Inject defines for things lacking actual configuration options.
-          NIX_CFLAGS_COMPILE = optionals withLogo [
-            "-DCONFIG_SYS_VIDEO_LOGO_MAX_SIZE=${toString (1920*1080*4)}"
-            "-DCONFIG_VIDEO_LOGO"
-            "-DCONFIG_VIDEO_BMP_LOGO"
-          ];
+          NIX_CFLAGS_COMPILE =
+            (optionals withLogo (
+              lib.optional (lib.versionOlder uBootVersion "2023.01") "-DCONFIG_SYS_VIDEO_LOGO_MAX_SIZE=${config.Tow-Boot.VIDEO_LOGO_MAX_SIZE}"
+            ))
+          ;
 
           extraConfig = ''
             #
@@ -223,6 +223,30 @@ in
             cp .config $out/config/$variant.config
             mkdir -p $out/binaries
             ${installPhase}
+            if test -e $out/binaries; then
+              (
+              echo ":: Adding uSWID data"
+              cd $out/binaries
+              for binary in "${outputName}"*.bin; do
+                printf " - '%s' \n" "$binary"
+                ${/*
+                  Most builds should produce only one output here, but in case other outputs
+                  grow, we'll pre-empt problems by appending the binary name to the tagId.
+
+                  We're referring to tagId as ISO/IEC 19770-2:2015 implies: “a unique
+                  reference for the **specific** […] binary […] If two tagIDs match […] the
+                  underlying products they represent are […] exactly the same”.
+
+                  **Always** treat this tagId as an opaque blob. The useful data it
+                  contains should be found elsewhere.
+                */""}
+                tagId="$(echo $(basename $out)/$binary | sed -e 's/-${stdenv.cc.targetPrefix}/-/')"
+                ${uswidHelper} "$tagId" --compress --save uswid.bin
+                cat uswid.bin >> "$binary"
+                rm uswid.bin
+              done
+              )
+            fi
             runHook postInstall
           '';
 
@@ -237,7 +261,9 @@ in
           patches
           variant
           uBootVersion
-          useDefaultPatches
+          outputName
+          buildUBoot
+          towBootIdentifier
         ;
         inherit (config.Tow-Boot.builder)
           additionalArguments
@@ -248,11 +274,11 @@ in
           postPatch
         ;
         boardIdentifier = config.device.identifier;
-        inherit towBootIdentifier;
+        uswidHelper = config.Tow-Boot.uswid.output.helper;
       });
 
       builder = {
-        postPatch = mkIf (config.Tow-Boot.useDefaultPatches && config.Tow-Boot.setup_leds != null) ''
+        postPatch = mkIf ((!config.Tow-Boot.buildUBoot) && config.Tow-Boot.setup_leds != null) ''
           substituteInPlace include/tow-boot_env.h \
             --replace 'setup_leds=echo\0' 'setup_leds=${config.Tow-Boot.setup_leds}\0'
         '';
@@ -264,7 +290,7 @@ in
               # To produce the bitmap image:
               #     convert input.png -depth 8 -colors 256 -compress none output.bmp
               # This tiny build produces the `.gz` file that will actually be used.
-              compressedLogo = pkgs.buildPackages.runCommandNoCC "uboot-logo" {} ''
+              compressedLogo = pkgs.buildPackages.runCommand "uboot-logo" {} ''
                 mkdir -p $out
                 cp ${../../assets/splash.bmp} $out/logo.bmp
                 (cd $out; gzip -n -9 -k logo.bmp)
